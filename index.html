@@ -1,0 +1,1220 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Outil de visualisation géométrique de charpente monopente ou bipente.">
+  <title>Charpente 3D</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f7f8fa;
+      --foreground: #18212b;
+      --card: #ffffff;
+      --card-foreground: #18212b;
+      --primary: #155e75;
+      --primary-foreground: #ffffff;
+      --secondary: #e8edf0;
+      --secondary-foreground: #18212b;
+      --muted: #e9edf0;
+      --muted-foreground: #536171;
+      --accent: #dceef0;
+      --accent-foreground: #123d4a;
+      --destructive: #b42318;
+      --border: #c8d0d7;
+      --input: #ffffff;
+      --ring: #155e75;
+      --viz-series-1: #155e75;
+      --viz-series-2: #7c3a8d;
+      --viz-series-3: #b45309;
+      --viz-series-4: #047857;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #11181f;
+        --foreground: #e7edf2;
+        --card: #18232d;
+        --card-foreground: #e7edf2;
+        --primary: #4cc4d1;
+        --primary-foreground: #092329;
+        --secondary: #23313d;
+        --secondary-foreground: #e7edf2;
+        --muted: #22303a;
+        --muted-foreground: #aebac4;
+        --accent: #1c3d45;
+        --accent-foreground: #e7edf2;
+        --destructive: #f97066;
+        --border: #40515f;
+        --input: #18232d;
+        --ring: #4cc4d1;
+        --viz-series-1: #4cc4d1;
+        --viz-series-2: #dd9ee8;
+        --viz-series-3: #f7b75d;
+        --viz-series-4: #6ce0b5;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--foreground);
+    }
+    .app-shell {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 28px 0 40px;
+    }
+    .app-header { margin-bottom: 22px; }
+    .app-header h1 { margin: 0; font-size: clamp(1.45rem, 3vw, 2rem); font-weight: 500; }
+    .app-header p { margin: 6px 0 0; color: var(--muted-foreground); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 7px 11px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+      font: inherit;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--accent); color: var(--accent-foreground); }
+    .btn:focus-visible, .form-select:focus-visible, .form-control:focus-visible, .form-range:focus-visible { outline: 3px solid color-mix(in srgb, var(--ring) 45%, transparent); outline-offset: 2px; }
+    .btn-primary, .btn[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+    .btn-ghost { background: transparent; }
+    .form-label { font-weight: 500; }
+    .form-select, .form-control, .form-range { width: 100%; accent-color: var(--primary); }
+    .form-select, .form-control { min-height: 36px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--input); color: var(--foreground); font: inherit; }
+    .text-small { font-size: 0.82rem; }
+    .text-muted { color: var(--muted-foreground); }
+    .text-destructive { color: var(--destructive); }
+    .card { padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--card-foreground); }
+    .viz-stat { display: grid; gap: 4px; }
+    .viz-stat-value { font-size: 1.25rem; font-weight: 500; }
+    @media (max-width: 520px) {
+      .app-shell { width: min(100% - 20px, 1180px); padding-top: 18px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="app-header">
+      <h1>Charpente : plan et volumes</h1>
+      <p>Les cotes en plan et les hauteurs se recalculent à partir du même contour. Repère : Nord = +Y, Est = +X.</p>
+    </header>
+    <div id="roof-structure-tool">
+  <style>
+    #roof-structure-tool {
+      color: var(--foreground);
+      display: grid;
+      gap: 16px;
+      width: 100%;
+    }
+    #roof-structure-tool .roof-controls {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    #roof-structure-tool .control-stack {
+      display: grid;
+      gap: 6px;
+      min-width: 0;
+    }
+    #roof-structure-tool .control-heading {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: baseline;
+    }
+    #roof-structure-tool .mode-row,
+    #roof-structure-tool .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    #roof-structure-tool .view-wrap {
+      min-height: 470px;
+      position: relative;
+    }
+    #roof-structure-tool .roof-svg {
+      display: block;
+      width: 100%;
+      height: 470px;
+      color: var(--foreground);
+      touch-action: none;
+      user-select: none;
+    }
+    #roof-structure-tool .plot-bg {
+      fill: color-mix(in srgb, var(--muted) 35%, transparent);
+    }
+    #roof-structure-tool .grid-line {
+      stroke: var(--border);
+      stroke-width: 1;
+    }
+    #roof-structure-tool .axis-line {
+      stroke: var(--muted-foreground);
+      stroke-width: 1.25;
+    }
+    #roof-structure-tool .outline {
+      fill: color-mix(in srgb, var(--viz-series-1) 10%, transparent);
+      stroke: var(--foreground);
+      stroke-width: 2;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .roof-face-a {
+      fill: color-mix(in srgb, var(--viz-series-1) 22%, transparent);
+      stroke: var(--viz-series-1);
+      stroke-width: 1.5;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .roof-face-b {
+      fill: color-mix(in srgb, var(--viz-series-2) 19%, transparent);
+      stroke: var(--viz-series-2);
+      stroke-width: 1.5;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .post {
+      stroke: var(--foreground);
+      stroke-width: 3;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .post-foot {
+      fill: var(--background);
+      stroke: var(--muted-foreground);
+      stroke-width: 1.5;
+    }
+    #roof-structure-tool .ridge {
+      fill: none;
+      stroke: var(--viz-series-3);
+      stroke-width: 3;
+      stroke-dasharray: 9 6;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .slope-arrow {
+      fill: none;
+      stroke: var(--viz-series-3);
+      stroke-width: 2;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .dimension-line {
+      fill: none;
+      stroke: var(--muted-foreground);
+      stroke-width: 1;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .dimension-label {
+      fill: var(--foreground);
+      paint-order: stroke;
+      stroke: var(--background);
+      stroke-width: 5;
+      stroke-linejoin: round;
+      text-anchor: middle;
+      font-weight: 500;
+      pointer-events: none;
+    }
+    #roof-structure-tool .angle-arc {
+      fill: none;
+      stroke: var(--viz-series-4);
+      stroke-width: 1.5;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .angle-label {
+      fill: var(--foreground);
+      paint-order: stroke;
+      stroke: var(--background);
+      stroke-width: 4;
+      stroke-linejoin: round;
+      text-anchor: middle;
+      font-weight: 500;
+      pointer-events: none;
+    }
+    #roof-structure-tool .north-line {
+      fill: none;
+      stroke: var(--foreground);
+      stroke-width: 2;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .north-arrow {
+      fill: var(--foreground);
+    }
+    #roof-structure-tool .north-label {
+      fill: var(--foreground);
+      paint-order: stroke;
+      stroke: var(--background);
+      stroke-width: 4;
+      stroke-linejoin: round;
+      text-anchor: middle;
+      font-weight: 500;
+      pointer-events: none;
+    }
+    #roof-structure-tool .vertex {
+      fill: var(--background);
+      stroke: var(--foreground);
+      stroke-width: 2;
+      cursor: grab;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .vertex.is-selected {
+      fill: var(--primary);
+      stroke: var(--primary-foreground);
+    }
+    #roof-structure-tool .vertex:active { cursor: grabbing; }
+    #roof-structure-tool .height-label {
+      fill: var(--foreground);
+      paint-order: stroke;
+      stroke: var(--background);
+      stroke-width: 5;
+      stroke-linejoin: round;
+      font-weight: 500;
+      pointer-events: none;
+    }
+    #roof-structure-tool .point-label,
+    #roof-structure-tool .axis-label {
+      fill: var(--muted-foreground);
+      paint-order: stroke;
+      stroke: var(--background);
+      stroke-width: 4;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+    #roof-structure-tool .axis-label { text-anchor: middle; }
+    #roof-structure-tool .view-help {
+      position: absolute;
+      left: 12px;
+      bottom: 10px;
+      color: var(--muted-foreground);
+      pointer-events: none;
+    }
+    #roof-structure-tool .selected-detail {
+      min-height: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+    #roof-structure-tool .summary-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    #roof-structure-tool .validation {
+      min-height: 20px;
+    }
+    #roof-structure-tool .frame-section {
+      display: grid;
+      gap: 12px;
+      margin-top: 4px;
+    }
+    #roof-structure-tool .frame-heading {
+      display: grid;
+      gap: 4px;
+    }
+    #roof-structure-tool .frame-heading h2 {
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 550;
+    }
+    #roof-structure-tool .frame-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+    }
+    #roof-structure-tool .frame-plan-card {
+      padding: 0;
+      overflow: hidden;
+    }
+    #roof-structure-tool .frame-svg {
+      display: block;
+      width: 100%;
+      height: 470px;
+      color: var(--foreground);
+    }
+    #roof-structure-tool .frame-line {
+      fill: none;
+      stroke: var(--viz-series-4);
+      stroke-width: 1.5;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .frame-line.is-selected {
+      stroke: var(--destructive);
+      stroke-width: 4;
+    }
+    #roof-structure-tool .frame-number-bg {
+      fill: var(--card);
+      stroke: var(--viz-series-4);
+      stroke-width: 1.5;
+      vector-effect: non-scaling-stroke;
+    }
+    #roof-structure-tool .frame-number-bg.is-selected {
+      fill: var(--destructive);
+      stroke: var(--destructive);
+    }
+    #roof-structure-tool .frame-number {
+      fill: var(--foreground);
+      text-anchor: middle;
+      dominant-baseline: central;
+      font-size: 10px;
+      font-weight: 650;
+      pointer-events: none;
+    }
+    #roof-structure-tool .frame-number.is-selected {
+      fill: var(--primary-foreground);
+    }
+    #roof-structure-tool .frame-table-wrap {
+      overflow-x: auto;
+    }
+    #roof-structure-tool .frame-table {
+      width: 100%;
+      min-width: 760px;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    #roof-structure-tool .frame-table th,
+    #roof-structure-tool .frame-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      vertical-align: middle;
+    }
+    #roof-structure-tool .frame-table th:first-child,
+    #roof-structure-tool .frame-table td:first-child {
+      text-align: left;
+    }
+    #roof-structure-tool .frame-table th {
+      color: var(--muted-foreground);
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: normal;
+    }
+    #roof-structure-tool .frame-table tbody tr {
+      cursor: pointer;
+    }
+    #roof-structure-tool .frame-table tbody tr:hover,
+    #roof-structure-tool .frame-table tbody tr.is-selected {
+      background: var(--accent);
+    }
+    #roof-structure-tool .frame-table tbody tr:focus-visible {
+      outline: 3px solid color-mix(in srgb, var(--ring) 45%, transparent);
+      outline-offset: -3px;
+    }
+    #roof-structure-tool .frame-empty {
+      padding: 18px;
+      color: var(--muted-foreground);
+      text-align: center;
+    }
+    #roof-structure-tool .memory-status {
+      min-height: 18px;
+      color: var(--muted-foreground);
+    }
+    #roof-structure-tool .point-editor {
+      display: grid;
+      grid-template-columns: minmax(190px, 1.2fr) minmax(150px, 1fr) minmax(150px, 1fr);
+      gap: 12px;
+      align-items: end;
+    }
+    #roof-structure-tool .editor-heading,
+    #roof-structure-tool .editor-field {
+      display: grid;
+      gap: 6px;
+    }
+    #roof-structure-tool .editor-status {
+      min-height: 18px;
+    }
+    #roof-structure-tool .hidden { display: none !important; }
+    @media (max-width: 720px) {
+      #roof-structure-tool .roof-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #roof-structure-tool .summary-row { grid-template-columns: 1fr; }
+      #roof-structure-tool .point-editor { grid-template-columns: 1fr 1fr; }
+      #roof-structure-tool .editor-heading { grid-column: 1 / -1; }
+      #roof-structure-tool .roof-svg { height: 410px; }
+      #roof-structure-tool .view-wrap { min-height: 410px; }
+      #roof-structure-tool .frame-svg { height: 410px; }
+    }
+    @media (max-width: 430px) {
+      #roof-structure-tool .roof-controls { grid-template-columns: 1fr; }
+      #roof-structure-tool .point-editor { grid-template-columns: 1fr; }
+      #roof-structure-tool .roof-svg { height: 370px; }
+      #roof-structure-tool .frame-svg { height: 370px; }
+      #roof-structure-tool .view-wrap { min-height: 370px; }
+    }
+  </style>
+
+  <div class="mode-row" role="group" aria-label="Choix de la vue">
+    <button type="button" class="btn btn-primary" data-view="plan" aria-pressed="true"><i data-lucide="square" aria-hidden="true"></i> Vue plan</button>
+    <button type="button" class="btn" data-view="three" aria-pressed="false"><i data-lucide="box" aria-hidden="true"></i> Vue 3D</button>
+  </div>
+
+  <div class="roof-controls">
+    <label class="control-stack form-label">Type de toiture
+      <select id="roof-type" class="form-select">
+        <option value="mono">Monopente</option>
+        <option value="dual" selected>Bipente</option>
+      </select>
+    </label>
+    <label class="control-stack form-label">Hauteur minimale
+      <span><strong id="base-value">2,40</strong> m</span>
+      <input id="base-height" class="form-range" type="range" min="1.8" max="5" step="0.05" value="2.4">
+    </label>
+    <label class="control-stack form-label">Pente
+      <span><strong id="slope-value">18</strong>° <span class="text-muted" id="slope-percent">32,5 %</span></span>
+      <input id="slope" class="form-range" type="range" min="0" max="45" step="1" value="18">
+    </label>
+    <label class="control-stack form-label">Orientation
+      <span><strong id="angle-value">0</strong>°</span>
+      <input id="roof-angle" class="form-range" type="range" min="0" max="179" step="1" value="0">
+    </label>
+    <label id="ridge-control" class="control-stack form-label">Position du faîtage
+      <span><strong id="ridge-value">50</strong> % <span class="text-muted">de la largeur</span></span>
+      <input id="ridge-offset" class="form-range" type="range" min="10" max="90" step="1" value="50">
+    </label>
+  </div>
+
+  <div class="action-row" id="plan-actions">
+    <button type="button" class="btn" id="add-point"><i data-lucide="plus" aria-hidden="true"></i> Ajouter un sommet</button>
+    <button type="button" class="btn btn-ghost" id="remove-point"><i data-lucide="trash-2" aria-hidden="true"></i> Supprimer le sommet</button>
+    <span class="text-small text-muted">Glissez les sommets pour reproduire un plan irrégulier.</span>
+  </div>
+  <div class="memory-status text-small" id="memory-status" aria-live="polite"></div>
+  <div class="card point-editor" id="point-editor" aria-labelledby="point-editor-title">
+    <div class="editor-heading">
+      <strong id="point-editor-title">Cotes associées au sommet</strong>
+      <span class="text-small text-muted">Entrée ou sortie de champ applique · Échap annule. La distance déplace le sommet suivant ; l’angle le pivote à distance constante.</span>
+      <span class="editor-status text-small text-destructive" id="editor-status" aria-live="polite"></span>
+    </div>
+    <label class="editor-field form-label">
+      <span id="edge-distance-label">Distance</span>
+      <input id="edge-distance-input" class="form-control" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="point-editor-title">
+    </label>
+    <label class="editor-field form-label">
+      <span id="point-angle-label">Angle intérieur</span>
+      <input id="point-angle-input" class="form-control" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="point-editor-title">
+    </label>
+  </div>
+
+  <div class="view-wrap">
+    <svg id="plan-svg" class="roof-svg" viewBox="0 0 800 470" role="img" aria-labelledby="plan-title plan-desc">
+      <title id="plan-title">Vue en plan de la charpente</title>
+      <desc id="plan-desc">Contour modifiable avec les distances, angles intérieurs, hauteurs de poteaux et un repère Nord orienté vers le haut.</desc>
+    </svg>
+    <svg id="three-svg" class="roof-svg hidden" viewBox="0 0 800 470" role="img" aria-labelledby="three-title three-desc">
+      <title id="three-title">Vue tridimensionnelle de la charpente</title>
+      <desc id="three-desc">Poteaux verticaux et pans de toiture calculés à partir du contour, avec un repère Nord qui suit la rotation de la vue.</desc>
+    </svg>
+    <div class="view-help text-small" id="plan-help">Sélectionnez puis déplacez un sommet.</div>
+    <div class="view-help text-small hidden" id="three-help">Glissez pour tourner · molette pour zoomer.</div>
+  </div>
+
+  <div class="selected-detail text-small" aria-live="polite" id="selected-detail"></div>
+  <div class="summary-row">
+    <div class="card viz-stat"><span class="text-muted">Poteau le plus court</span><span class="viz-stat-value" id="min-height">—</span></div>
+    <div class="card viz-stat"><span class="text-muted">Poteau le plus haut</span><span class="viz-stat-value" id="max-height">—</span></div>
+    <div class="card viz-stat"><span class="text-muted">Écart à fabriquer</span><span class="viz-stat-value" id="height-range">—</span></div>
+    <div class="card viz-stat" id="ridge-stat"><span class="text-muted">Hauteur du faîtage</span><span class="viz-stat-value" id="ridge-height">—</span></div>
+  </div>
+
+  <section class="frame-section" aria-labelledby="frame-view-title">
+    <div class="frame-heading">
+      <h2 id="frame-view-title">Vue cadres</h2>
+      <p class="text-small text-muted" id="frame-explanation">Les cadres sont perpendiculaires au faîtage et numérotés dans le sens du faîtage.</p>
+    </div>
+    <div class="card frame-summary text-small" id="frame-summary" aria-live="polite"></div>
+    <div class="card frame-plan-card">
+      <svg id="frame-svg" class="frame-svg" viewBox="0 0 800 470" role="img" aria-labelledby="frame-svg-title frame-svg-desc">
+        <title id="frame-svg-title">Répartition des cadres sur le toit</title>
+        <desc id="frame-svg-desc">Vue en plan des cadres espacés sur le côté de référence et prolongés perpendiculairement au faîtage.</desc>
+      </svg>
+    </div>
+    <div class="card frame-table-wrap">
+      <table class="frame-table" id="frame-table">
+        <thead id="frame-table-head"></thead>
+        <tbody id="frame-table-body"></tbody>
+      </table>
+      <div class="frame-empty hidden" id="frame-empty"></div>
+    </div>
+  </section>
+  <div class="validation text-small text-destructive" id="validation" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const root = document.getElementById('roof-structure-tool');
+      if (!root) return;
+      const planSvg = root.querySelector('#plan-svg');
+      const threeSvg = root.querySelector('#three-svg');
+      const typeInput = root.querySelector('#roof-type');
+      const baseInput = root.querySelector('#base-height');
+      const slopeInput = root.querySelector('#slope');
+      const angleInput = root.querySelector('#roof-angle');
+      const ridgeInput = root.querySelector('#ridge-offset');
+      const ridgeControl = root.querySelector('#ridge-control');
+      const validation = root.querySelector('#validation');
+      const selectedDetail = root.querySelector('#selected-detail');
+      const memoryStatus = root.querySelector('#memory-status');
+      const pointEditorTitle = root.querySelector('#point-editor-title');
+      const edgeDistanceLabel = root.querySelector('#edge-distance-label');
+      const pointAngleLabel = root.querySelector('#point-angle-label');
+      const edgeDistanceInput = root.querySelector('#edge-distance-input');
+      const pointAngleInput = root.querySelector('#point-angle-input');
+      const editorStatus = root.querySelector('#editor-status');
+      const frameSvg = root.querySelector('#frame-svg');
+      const frameSummary = root.querySelector('#frame-summary');
+      const frameExplanation = root.querySelector('#frame-explanation');
+      const frameTable = root.querySelector('#frame-table');
+      const frameTableHead = root.querySelector('#frame-table-head');
+      const frameTableBody = root.querySelector('#frame-table-body');
+      const frameEmpty = root.querySelector('#frame-empty');
+      const ns = 'http://www.w3.org/2000/svg';
+
+      const STORAGE_KEY = 'charpente-3d:last-configuration:v1';
+      const defaultConfiguration = {
+        type: 'dual',
+        base: 2.4,
+        slope: 18,
+        angle: 0,
+        ridge: 0.5,
+        points: [
+          { x: -4.8, y: -2.8 },
+          { x: 0.2, y: -3.2 },
+          { x: 4.9, y: -2.3 },
+          { x: 4.3, y: 2.6 },
+          { x: -0.9, y: 3.3 },
+          { x: -4.5, y: 2.1 }
+        ],
+        selected: 0
+      };
+      const isNumberIn = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
+      const restoreConfiguration = () => {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return null;
+          const candidate = JSON.parse(raw);
+          if (!candidate || !['mono', 'dual'].includes(candidate.type)) return null;
+          if (!isNumberIn(candidate.base, 1.8, 5) || !isNumberIn(candidate.slope, 0, 45) || !isNumberIn(candidate.angle, 0, 179) || !isNumberIn(candidate.ridge, 0.1, 0.9)) return null;
+          if (!Array.isArray(candidate.points) || candidate.points.length < 3 || candidate.points.length > 32) return null;
+          if (!candidate.points.every(point => point && isNumberIn(point.x, -1000, 1000) && isNumberIn(point.y, -1000, 1000))) return null;
+          return {
+            type: candidate.type,
+            base: candidate.base,
+            slope: candidate.slope,
+            angle: candidate.angle,
+            ridge: candidate.ridge,
+            points: candidate.points.map(point => ({ x: point.x, y: point.y })),
+            selected: Number.isInteger(candidate.selected) ? Math.max(0, Math.min(candidate.selected, candidate.points.length - 1)) : 0
+          };
+        } catch {
+          return null;
+        }
+      };
+      const restoredConfiguration = restoreConfiguration();
+      const configuration = restoredConfiguration || defaultConfiguration;
+      const state = {
+        view: 'plan',
+        type: configuration.type,
+        base: configuration.base,
+        slope: configuration.slope,
+        angle: configuration.angle,
+        ridge: configuration.ridge,
+        points: configuration.points.map(point => ({ ...point })),
+        selected: configuration.selected,
+        drag: null,
+        yaw: -0.7,
+        pitch: 0.64,
+        zoom: 1,
+        cameraDrag: null,
+        selectedFrame: 0
+      };
+
+      const copyConfiguration = () => ({
+        type: state.type,
+        base: state.base,
+        slope: state.slope,
+        angle: state.angle,
+        ridge: state.ridge,
+        points: state.points.map(point => ({ x: point.x, y: point.y })),
+        selected: state.selected
+      });
+      let persistenceTimer = null;
+      const persistConfiguration = () => {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(copyConfiguration()));
+          memoryStatus.textContent = 'Configuration mémorisée localement sur cet appareil.';
+        } catch {
+          memoryStatus.textContent = 'La mémoire locale de ce navigateur est indisponible.';
+        }
+      };
+      const schedulePersistence = () => {
+        window.clearTimeout(persistenceTimer);
+        persistenceTimer = window.setTimeout(persistConfiguration, 160);
+      };
+      typeInput.value = state.type;
+      baseInput.value = String(state.base);
+      slopeInput.value = String(state.slope);
+      angleInput.value = String(state.angle);
+      ridgeInput.value = String(Math.round(state.ridge * 100));
+      memoryStatus.textContent = restoredConfiguration
+        ? 'Dernière configuration restaurée depuis ce navigateur.'
+        : 'Les changements seront mémorisés automatiquement sur cet appareil.';
+
+      const fmt = (value, digits = 2) => value.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+      const svgEl = (tag, attrs = {}, text = '') => {
+        const node = document.createElementNS(ns, tag);
+        Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
+        if (text) node.textContent = text;
+        return node;
+      };
+      const drawNorthMarker = (svg, direction, origin) => {
+        const magnitude = Math.hypot(direction.x, direction.y);
+        const ux = magnitude > 1e-6 ? direction.x / magnitude : 0;
+        const uy = magnitude > 1e-6 ? direction.y / magnitude : -1;
+        const length = 38;
+        const end = { x: origin.x + ux * length, y: origin.y + uy * length };
+        const perpendicular = { x: -uy, y: ux };
+        const group = svgEl('g', { 'aria-label': 'Direction Nord' });
+        group.appendChild(svgEl('line', { x1: origin.x, y1: origin.y, x2: end.x, y2: end.y, class: 'north-line' }));
+        group.appendChild(svgEl('path', { d: `M ${end.x} ${end.y} L ${end.x - ux * 10 + perpendicular.x * 5} ${end.y - uy * 10 + perpendicular.y * 5} L ${end.x - ux * 10 - perpendicular.x * 5} ${end.y - uy * 10 - perpendicular.y * 5} Z`, class: 'north-arrow' }));
+        group.appendChild(svgEl('text', { x: end.x + ux * 13, y: end.y + uy * 13 + 4, class: 'north-label' }, 'N'));
+        svg.appendChild(group);
+      };
+      const clear = svg => { while (svg.lastChild) svg.removeChild(svg.lastChild); };
+      const centroid = pts => ({
+        x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+        y: pts.reduce((s, p) => s + p.y, 0) / pts.length
+      });
+      const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+      const segmentsIntersect = (a, b, c, d) => {
+        const c1 = cross(a, b, c), c2 = cross(a, b, d), c3 = cross(c, d, a), c4 = cross(c, d, b);
+        return ((c1 > 0 && c2 < 0) || (c1 < 0 && c2 > 0)) && ((c3 > 0 && c4 < 0) || (c3 < 0 && c4 > 0));
+      };
+      const polygonIsSimple = pts => {
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          for (let j = i + 1; j < pts.length; j++) {
+            if (Math.abs(i - j) <= 1 || (i === 0 && j === pts.length - 1)) continue;
+            const c = pts[j], d = pts[(j + 1) % pts.length];
+            if (segmentsIntersect(a, b, c, d)) return false;
+          }
+        }
+        return true;
+      };
+      const polygonSignedArea = pts => pts.reduce((area, point, index) => {
+        const next = pts[(index + 1) % pts.length];
+        return area + point.x * next.y - next.x * point.y;
+      }, 0) / 2;
+      const vertexAngle = (index, pts = state.points) => {
+        const count = pts.length;
+        const previous = pts[(index - 1 + count) % count];
+        const current = pts[index];
+        const next = pts[(index + 1) % count];
+        const toPrevious = { x: previous.x - current.x, y: previous.y - current.y };
+        const toNext = { x: next.x - current.x, y: next.y - current.y };
+        const previousLength = Math.hypot(toPrevious.x, toPrevious.y);
+        const nextLength = Math.hypot(toNext.x, toNext.y);
+        if (previousLength < 1e-6 || nextLength < 1e-6) return { radians: 0, isConvex: true };
+        const dot = (toPrevious.x * toNext.x + toPrevious.y * toNext.y) / (previousLength * nextLength);
+        const smallerAngle = Math.acos(Math.max(-1, Math.min(1, dot)));
+        const incoming = { x: current.x - previous.x, y: current.y - previous.y };
+        const outgoing = { x: next.x - current.x, y: next.y - current.y };
+        const turn = incoming.x * outgoing.y - incoming.y * outgoing.x;
+        const isConvex = turn * (Math.sign(polygonSignedArea(pts)) || 1) >= 0;
+        return { radians: isConvex ? smallerAngle : Math.PI * 2 - smallerAngle, isConvex };
+      };
+      const parseFrenchNumber = value => {
+        const normalized = String(value).trim().replace(/\s/g, '').replace(',', '.');
+        return normalized ? Number(normalized) : Number.NaN;
+      };
+      const selectedEdge = () => {
+        const index = state.selected;
+        const nextIndex = (index + 1) % state.points.length;
+        const point = state.points[index];
+        const next = state.points[nextIndex];
+        return {
+          index,
+          nextIndex,
+          point,
+          next,
+          distance: Math.hypot(next.x - point.x, next.y - point.y),
+          angle: vertexAngle(index).radians * 180 / Math.PI
+        };
+      };
+      const syncPointEditor = () => {
+        const edge = selectedEdge();
+        pointEditorTitle.textContent = `Cotes associées à P${edge.index + 1}`;
+        edgeDistanceLabel.textContent = `Distance P${edge.index + 1} → P${edge.nextIndex + 1} (m)`;
+        pointAngleLabel.textContent = `Angle intérieur à P${edge.index + 1} (°)`;
+        if (document.activeElement !== edgeDistanceInput) {
+          edgeDistanceInput.value = fmt(edge.distance);
+          edgeDistanceInput.dataset.committedValue = edgeDistanceInput.value;
+        }
+        if (document.activeElement !== pointAngleInput) {
+          pointAngleInput.value = fmt(edge.angle, 1);
+          pointAngleInput.dataset.committedValue = pointAngleInput.value;
+        }
+      };
+      const rejectEditorValue = (field, message) => {
+        editorStatus.textContent = message;
+        field.value = field.dataset.committedValue || field.value;
+        return false;
+      };
+      const commitEditorValue = (field, kind) => {
+        const value = parseFrenchNumber(field.value);
+        if (!Number.isFinite(value)) return rejectEditorValue(field, 'Saisissez une valeur numérique valide.');
+        const edge = selectedEdge();
+        const candidate = state.points.map(point => ({ ...point }));
+        const count = candidate.length;
+        if (kind === 'distance') {
+          if (value <= 0.01) return rejectEditorValue(field, 'La distance doit être supérieure à 0,01 m.');
+          const dx = edge.next.x - edge.point.x;
+          const dy = edge.next.y - edge.point.y;
+          const currentLength = Math.hypot(dx, dy);
+          if (currentLength <= 1e-6) return rejectEditorValue(field, 'Impossible : les deux sommets du côté sont confondus.');
+          candidate[edge.nextIndex] = {
+            x: edge.point.x + dx / currentLength * value,
+            y: edge.point.y + dy / currentLength * value
+          };
+        } else {
+          if (value <= 0.01 || value >= 359.99) return rejectEditorValue(field, 'L’angle doit être strictement compris entre 0° et 360°.');
+          const previousIndex = (edge.index - 1 + count) % count;
+          const previous = candidate[previousIndex];
+          const back = { x: previous.x - edge.point.x, y: previous.y - edge.point.y };
+          const backLength = Math.hypot(back.x, back.y);
+          if (backLength <= 1e-6 || edge.distance <= 1e-6) return rejectEditorValue(field, 'Impossible : une des arêtes adjacentes a une longueur nulle.');
+          const winding = Math.sign(polygonSignedArea(candidate));
+          if (!winding) return rejectEditorValue(field, 'Impossible : le contour n’a pas de surface définie.');
+          const alpha = value * Math.PI / 180;
+          const backAngle = Math.atan2(back.y, back.x);
+          const nextAngle = backAngle - winding * alpha;
+          candidate[edge.nextIndex] = {
+            x: edge.point.x + Math.cos(nextAngle) * edge.distance,
+            y: edge.point.y + Math.sin(nextAngle) * edge.distance
+          };
+        }
+        if (!polygonIsSimple(candidate)) return rejectEditorValue(field, 'Cote refusée : cette modification croiserait le contour.');
+        state.points = candidate;
+        editorStatus.textContent = '';
+        updateUi();
+        return true;
+      };
+      const bindEditorField = (field, kind) => {
+        field.addEventListener('focus', () => {
+          field.dataset.committedValue = field.value;
+          editorStatus.textContent = '';
+        });
+        field.addEventListener('keydown', event => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            if (commitEditorValue(field, kind)) {
+              field.dataset.skipBlur = 'true';
+              field.blur();
+            }
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            field.value = field.dataset.committedValue || field.value;
+            field.dataset.cancelled = 'true';
+            field.blur();
+          }
+        });
+        field.addEventListener('blur', () => {
+          if (field.dataset.skipBlur === 'true') {
+            field.dataset.skipBlur = '';
+            syncPointEditor();
+            return;
+          }
+          if (field.dataset.cancelled === 'true') {
+            field.dataset.cancelled = '';
+            editorStatus.textContent = '';
+            syncPointEditor();
+            return;
+          }
+          commitEditorValue(field, kind);
+        });
+      };
+
+      const roofModel = () => {
+        const c = centroid(state.points);
+        const angle = state.angle * Math.PI / 180;
+        const along = { x: Math.cos(angle), y: Math.sin(angle) };
+        const normal = { x: -along.y, y: along.x };
+        const coords = state.points.map(p => (p.x - c.x) * normal.x + (p.y - c.y) * normal.y);
+        const minU = Math.min(...coords), maxU = Math.max(...coords);
+        const rise = Math.tan(state.slope * Math.PI / 180);
+        if (state.type === 'mono') {
+          const zAt = p => state.base + rise * (((p.x - c.x) * normal.x + (p.y - c.y) * normal.y) - minU);
+          return { c, along, normal, minU, maxU, ridgeU: null, zAt };
+        }
+        const ridgeU = minU + state.ridge * (maxU - minU);
+        const farthest = Math.max(...coords.map(u => Math.abs(u - ridgeU)));
+        const ridgeZ = state.base + rise * farthest;
+        const zAt = p => ridgeZ - rise * Math.abs(((p.x - c.x) * normal.x + (p.y - c.y) * normal.y) - ridgeU);
+        return { c, along, normal, minU, maxU, ridgeU, ridgeZ, zAt };
+      };
+
+      const clipByU = (pts, model, keepLower) => {
+        const output = [];
+        const value = p => (p.x - model.c.x) * model.normal.x + (p.y - model.c.y) * model.normal.y - model.ridgeU;
+        const inside = p => keepLower ? value(p) <= 1e-8 : value(p) >= -1e-8;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          const aIn = inside(a), bIn = inside(b);
+          if (aIn) output.push({ x: a.x, y: a.y });
+          if (aIn !== bIn) {
+            const va = value(a), vb = value(b);
+            const t = va / (va - vb);
+            output.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+          }
+        }
+        return output;
+      };
+
+      const planTransform = () => {
+        const xs = state.points.map(p => p.x), ys = state.points.map(p => p.y);
+        const minX = Math.min(...xs) - 1.2, maxX = Math.max(...xs) + 1.2;
+        const minY = Math.min(...ys) - 1.2, maxY = Math.max(...ys) + 1.2;
+        const scale = Math.min(700 / Math.max(1, maxX - minX), 370 / Math.max(1, maxY - minY));
+        return {
+          scale,
+          tx: 400 - ((minX + maxX) / 2) * scale,
+          ty: 235 + ((minY + maxY) / 2) * scale,
+          toScreen: p => ({ x: p.x * scale + 400 - ((minX + maxX) / 2) * scale, y: 235 - (p.y - (minY + maxY) / 2) * scale }),
+          toWorld: p => ({ x: (p.x - (400 - ((minX + maxX) / 2) * scale)) / scale, y: ((235 + ((minY + maxY) / 2) * scale) - p.y) / scale })
+        };
+      };
+
+      const addGrid = (svg, transform) => {
+        svg.appendChild(svgEl('rect', { x: 0, y: 0, width: 800, height: 470, class: 'plot-bg' }));
+        const leftWorld = transform.toWorld({ x: 0, y: 0 }).x;
+        const rightWorld = transform.toWorld({ x: 800, y: 0 }).x;
+        const topWorld = transform.toWorld({ x: 0, y: 0 }).y;
+        const bottomWorld = transform.toWorld({ x: 0, y: 470 }).y;
+        for (let x = Math.floor(leftWorld); x <= Math.ceil(rightWorld); x++) {
+          const a = transform.toScreen({ x, y: bottomWorld });
+          const b = transform.toScreen({ x, y: topWorld });
+          svg.appendChild(svgEl('line', { x1: a.x, y1: 0, x2: b.x, y2: 470, class: x === 0 ? 'axis-line' : 'grid-line' }));
+        }
+        for (let y = Math.floor(bottomWorld); y <= Math.ceil(topWorld); y++) {
+          const a = transform.toScreen({ x: leftWorld, y });
+          const b = transform.toScreen({ x: rightWorld, y });
+          svg.appendChild(svgEl('line', { x1: 0, y1: a.y, x2: 800, y2: b.y, class: y === 0 ? 'axis-line' : 'grid-line' }));
+        }
+        svg.appendChild(svgEl('text', { x: 770, y: 455, class: 'axis-label text-small' }, 'grille 1 m'));
+      };
+
+      const linePolygonIntersections = model => {
+        if (model.ridgeU === null) return [];
+        const hits = [];
+        const u = p => (p.x - model.c.x) * model.normal.x + (p.y - model.c.y) * model.normal.y - model.ridgeU;
+        for (let i = 0; i < state.points.length; i++) {
+          const a = state.points[i], b = state.points[(i + 1) % state.points.length];
+          const ua = u(a), ub = u(b);
+          if (Math.abs(ua) < 1e-8) hits.push({ ...a });
+          if ((ua < 0 && ub > 0) || (ua > 0 && ub < 0)) {
+            const t = ua / (ua - ub);
+            hits.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+          }
+        }
+        return hits.slice(0, 2);
+      };
+
+      const drawPlan = () => {
+        clear(planSvg);
+        const transform = planTransform();
+        const model = roofModel();
+        addGrid(planSvg, transform);
+        const screenPts = state.points.map(transform.toScreen);
+        planSvg.appendChild(svgEl('polygon', { points: screenPts.map(p => `${p.x},${p.y}`).join(' '), class: 'outline' }));
+
+        const centerScreen = transform.toScreen(centroid(state.points));
+        state.points.forEach((p, i) => {
+          const nextIndex = (i + 1) % state.points.length;
+          const q = state.points[nextIndex];
+          const a = screenPts[i];
+          const b = screenPts[nextIndex];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const pixelLength = Math.hypot(dx, dy) || 1;
+          let nx = -dy / pixelLength;
+          let ny = dx / pixelLength;
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          if (nx * (mid.x - centerScreen.x) + ny * (mid.y - centerScreen.y) < 0) {
+            nx *= -1;
+            ny *= -1;
+          }
+          const offset = 25;
+          const tick = 7;
+          const da = { x: a.x + nx * offset, y: a.y + ny * offset };
+          const db = { x: b.x + nx * offset, y: b.y + ny * offset };
+          const label = { x: mid.x + nx * (offset + 12), y: mid.y + ny * (offset + 12) };
+          const distance = Math.hypot(q.x - p.x, q.y - p.y);
+          const group = svgEl('g', { 'aria-label': `Distance P${i + 1} à P${nextIndex + 1} : ${fmt(distance)} mètres` });
+          group.appendChild(svgEl('line', { x1: a.x + nx * tick, y1: a.y + ny * tick, x2: da.x + nx * 4, y2: da.y + ny * 4, class: 'dimension-line' }));
+          group.appendChild(svgEl('line', { x1: b.x + nx * tick, y1: b.y + ny * tick, x2: db.x + nx * 4, y2: db.y + ny * 4, class: 'dimension-line' }));
+          group.appendChild(svgEl('line', { x1: da.x, y1: da.y, x2: db.x, y2: db.y, class: 'dimension-line' }));
+          group.appendChild(svgEl('line', { x1: da.x - nx * 5, y1: da.y - ny * 5, x2: da.x + nx * 5, y2: da.y + ny * 5, class: 'dimension-line' }));
+          group.appendChild(svgEl('line', { x1: db.x - nx * 5, y1: db.y - ny * 5, x2: db.x + nx * 5, y2: db.y + ny * 5, class: 'dimension-line' }));
+          group.appendChild(svgEl('text', { x: label.x, y: label.y + 4, class: 'dimension-label text-small' }, `${fmt(distance)} m`));
+          planSvg.appendChild(group);
+        });
+
+        if (state.type === 'dual') {
+          const hits = linePolygonIntersections(model).map(transform.toScreen);
+          if (hits.length === 2) {
+            planSvg.appendChild(svgEl('line', { x1: hits[0].x, y1: hits[0].y, x2: hits[1].x, y2: hits[1].y, class: 'ridge' }));
+            const dx = hits[1].x - hits[0].x;
+            const dy = hits[1].y - hits[0].y;
+            const length = Math.hypot(dx, dy) || 1;
+            const labelX = (hits[0].x + hits[1].x) / 2 - dy / length * 15;
+            const labelY = (hits[0].y + hits[1].y) / 2 + dx / length * 15;
+            planSvg.appendChild(svgEl('text', { x: labelX, y: labelY, class: 'height-label', 'text-anchor': 'middle' }, `Faîtage ${fmt(model.ridgeZ)} m`));
+          }
+        } else {
+          const c = transform.toScreen(model.c);
+          const length = 55;
+          const dx = model.normal.x * length, dy = -model.normal.y * length;
+          planSvg.appendChild(svgEl('line', { x1: c.x - dx, y1: c.y - dy, x2: c.x + dx, y2: c.y + dy, class: 'slope-arrow' }));
+          const end = { x: c.x + dx, y: c.y + dy };
+          const mag = Math.hypot(dx, dy) || 1;
+          const ux = dx / mag, uy = dy / mag;
+          planSvg.appendChild(svgEl('path', { d: `M ${end.x} ${end.y} L ${end.x - ux * 13 - uy * 7} ${end.y - uy * 13 + ux * 7} M ${end.x} ${end.y} L ${end.x - ux * 13 + uy * 7} ${end.y - uy * 13 - ux * 7}`, class: 'slope-arrow' }));
+        }
+
+        const winding = polygonSignedArea(state.points);
+        state.points.forEach((p, i) => {
+          const s = screenPts[i];
+          const z = model.zAt(p);
+          const group = svgEl('g');
+          const previousIndex = (i - 1 + state.points.length) % state.points.length;
+          const nextIndex = (i + 1) % state.points.length;
+          const previousScreen = screenPts[previousIndex];
+          const nextScreen = screenPts[nextIndex];
+          const angle = vertexAngle(i);
+          const toPrevious = { x: previousScreen.x - s.x, y: previousScreen.y - s.y };
+          const toNext = { x: nextScreen.x - s.x, y: nextScreen.y - s.y };
+          const previousLength = Math.hypot(toPrevious.x, toPrevious.y);
+          const nextLength = Math.hypot(toNext.x, toNext.y);
+          if (previousLength > 1e-6 && nextLength > 1e-6 && angle.radians > 1e-6) {
+            const arcRadius = 17;
+            const start = { x: s.x + toPrevious.x / previousLength * arcRadius, y: s.y + toPrevious.y / previousLength * arcRadius };
+            const end = { x: s.x + toNext.x / nextLength * arcRadius, y: s.y + toNext.y / nextLength * arcRadius };
+            const largeArc = angle.radians > Math.PI ? 1 : 0;
+            const sweep = winding >= 0 ? 1 : 0;
+            group.appendChild(svgEl('path', { d: `M ${start.x} ${start.y} A ${arcRadius} ${arcRadius} 0 ${largeArc} ${sweep} ${end.x} ${end.y}`, class: 'angle-arc' }));
+            let bisector = { x: toPrevious.x / previousLength + toNext.x / nextLength, y: toPrevious.y / previousLength + toNext.y / nextLength };
+            if (!angle.isConvex) bisector = { x: -bisector.x, y: -bisector.y };
+            let bisectorLength = Math.hypot(bisector.x, bisector.y);
+            if (bisectorLength <= 1e-6) {
+              bisector = { x: -toNext.y / nextLength, y: toNext.x / nextLength };
+              const towardCenter = { x: centerScreen.x - s.x, y: centerScreen.y - s.y };
+              if (bisector.x * towardCenter.x + bisector.y * towardCenter.y < 0) bisector = { x: -bisector.x, y: -bisector.y };
+              bisectorLength = Math.hypot(bisector.x, bisector.y);
+            }
+            if (bisectorLength > 1e-6) {
+              const labelRadius = 36;
+              group.appendChild(svgEl('text', { x: s.x + bisector.x / bisectorLength * labelRadius, y: s.y + bisector.y / bisectorLength * labelRadius + 4, class: 'angle-label text-small' }, `∠ ${fmt(angle.radians * 180 / Math.PI, 0)}°`));
+            }
+          }
+          const circle = svgEl('circle', { cx: s.x, cy: s.y, r: i === state.selected ? 9 : 7, class: `vertex${i === state.selected ? ' is-selected' : ''}`, 'data-index': i, 'aria-label': `Poteau P${i + 1}, hauteur ${fmt(z)} mètres, angle intérieur ${fmt(angle.radians * 180 / Math.PI, 0)} degrés` });
+          group.appendChild(circle);
+          const anchorLeft = s.x > 650;
+          group.appendChild(svgEl('text', { x: s.x + (anchorLeft ? -12 : 12), y: s.y - 10, class: 'height-label', 'text-anchor': anchorLeft ? 'end' : 'start' }, `${fmt(z)} m`));
+          group.appendChild(svgEl('text', { x: s.x + (anchorLeft ? -12 : 12), y: s.y + 8, class: 'point-label text-small', 'text-anchor': anchorLeft ? 'end' : 'start' }, `P${i + 1}`));
+          planSvg.appendChild(group);
+        });
+        drawNorthMarker(planSvg, { x: 0, y: -1 }, { x: 760, y: 74 });
+      };
+
+      const project3dFactory = () => {
+        const model = roofModel();
+        const all = state.points.flatMap(p => [{ x: p.x, y: p.y, z: 0 }, { x: p.x, y: p.y, z: model.zAt(p) }]);
+        const c2 = centroid(state.points);
+        const maxZ = Math.max(...all.map(p => p.z));
+        const rotated = all.map(p => rotate3d({ x: p.x - c2.x, y: p.y - c2.y, z: p.z - maxZ * 0.42 }));
+        const xs = rotated.map(p => p.x), ys = rotated.map(p => p.y);
+        const scale = Math.min(690 / Math.max(1, Math.max(...xs) - Math.min(...xs)), 390 / Math.max(1, Math.max(...ys) - Math.min(...ys))) * state.zoom;
+        const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const centerY = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const project = p => {
+          const r = rotate3d({ x: p.x - c2.x, y: p.y - c2.y, z: p.z - maxZ * 0.42 });
+          return { x: 400 + (r.x - centerX) * scale, y: 235 - (r.y - centerY) * scale, depth: r.depth };
+        };
+        return { project, model };
+      };
+      const rotate3d = p => {
+        const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+        const x1 = p.x * cy - p.y * sy;
+        const y1 = p.x * sy + p.y * cy;
+        const cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
+        return { x: x1, y: p.z * cp + y1 * sp, depth: -y1 * cp + p.z * sp };
+      };
+
+      const drawThree = () => {
+        clear(threeSvg);
+        threeSvg.appendChild(svgEl('rect', { x: 0, y: 0, width: 800, height: 470, class: 'plot-bg' }));
+        const { project, model } = project3dFactory();
+        const floorPts = state.points.map(p => project({ ...p, z: 0 }));
+        threeSvg.appendChild(svgEl('polygon', { points: floorPts.map(p => `${p.x},${p.y}`).join(' '), fill: 'none', stroke: 'var(--border)', 'stroke-width': 1.5 }));
+
+        const faces = state.type === 'dual'
+          ? [clipByU(state.points, model, true), clipByU(state.points, model, false)]
+          : [state.points];
+        const projectedFaces = faces.filter(face => face.length >= 3).map((face, i) => ({
+          points: face.map(p => project({ ...p, z: model.zAt(p) })),
+          className: i === 0 ? 'roof-face-a' : 'roof-face-b'
+        })).sort((a, b) => a.points.reduce((s, p) => s + p.depth, 0) / a.points.length - b.points.reduce((s, p) => s + p.depth, 0) / b.points.length);
+
+        const posts = state.points.map((p, i) => {
+          const foot = project({ ...p, z: 0 });
+          const top = project({ ...p, z: model.zAt(p) });
+          return { i, p, z: model.zAt(p), foot, top, depth: (foot.depth + top.depth) / 2 };
+        }).sort((a, b) => a.depth - b.depth);
+        posts.forEach(post => {
+          threeSvg.appendChild(svgEl('line', { x1: post.foot.x, y1: post.foot.y, x2: post.top.x, y2: post.top.y, class: 'post' }));
+          threeSvg.appendChild(svgEl('circle', { cx: post.foot.x, cy: post.foot.y, r: 4, class: 'post-foot' }));
+        });
+        projectedFaces.forEach(face => threeSvg.appendChild(svgEl('polygon', { points: face.points.map(p => `${p.x},${p.y}`).join(' '), class: face.className })));
+
+        if (state.type === 'dual') {
+          const hits = linePolygonIntersections(model);
+          if (hits.length === 2) {
+            const a = project({ ...hits[0], z: model.zAt(hits[0]) });
+            const b = project({ ...hits[1], z: model.zAt(hits[1]) });
+            threeSvg.appendChild(svgEl('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'ridge' }));
+            threeSvg.appendChild(svgEl('text', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 12, class: 'height-label', 'text-anchor': 'middle' }, `Faîtage ${fmt(model.ridgeZ)} m`));
+          }
+        }
+        posts.sort((a, b) => a.top.depth - b.top.depth).forEach(post => {
+          threeSvg.appendChild(svgEl('text', { x: post.top.x + 9, y: post.top.y - 8, class: 'height-label' }, `${fmt(post.z)} m`));
+          threeSvg.appendChild(svgEl('text', { x: post.top.x + 9, y: post.top.y + 9, class: 'point-label text-small' }, `P${post.i + 1}`));
+        });
+        const center = centroid(state.points);
+        const northOrigin = project({ x: center.x, y: center.y, z: 0 });
+        const northTarget = project({ x: center.x, y: center.y + 1, z: 0 });
+        drawNorthMarker(threeSvg, { x: northTarget.x - northOrigin.x, y: northTarget.y - northOrigin.y }, { x: 70, y: 74 });
+      };
+
+      const updateUi = (persist = true) => {
+        state.type = typeInput.value;
+        state.base = Number(baseInput.value);
+        state.slope = Number(slopeInput.value);
+        state.angle = Number(angleInput.value);
+        state.ridge = Number(ridgeInput.value) / 100;
+        root.querySelector('#base-value').textContent = fmt(state.base);
+        root.querySelector('#slope-value').textContent = state.slope;
+        root.querySelector('#slope-percent').textContent = `${fmt(Math.tan(state.slope * Math.PI / 180) * 100, 1)} %`;
+        root.querySelector('#angle-value').textContent = state.angle;
+        root.querySelector('#ridge-value').textContent = ridgeInput.value;
+        ridgeControl.classList.toggle('hidden', state.type !== 'dual');
+        const model = roofModel();
+        const heights = state.points.map(model.zAt);
+        const min = Math.min(...heights), max = Math.max(...heights);
+        root.querySelector('#min-height').textContent = `${fmt(min)} m`;
+        root.querySelector('#max-height').textContent = `${fmt(max)} m`;
+        root.querySelector('#height-range').textContent = `${fmt(max - min)} m`;
+        root.querySelector('#ridge-stat').classList.toggle('hidden', state.type !== 'dual');
+        root.querySelector('#ridge-height').textContent = state.type === 'dual' ? `${fmt(model.ridgeZ)} m` : '—';
+        const p = state.points[state.selected];
+        const selectedAngle = p ? vertexAngle(state.selected) : null;
+        selectedDetail.innerHTML = p ? `<strong>P${state.selected + 1}</strong><span>x ${fmt(p.x)} m</span><span>y ${fmt(p.y)} m</span><span>hauteur ${fmt(model.zAt(p))} m</span><span>angle intérieur ${fmt(selectedAngle.radians * 180 / Math.PI, 0)}°</span>` : '';
+        validation.textContent = polygonIsSimple(state.points) ? '' : 'Le contour se croise : replacez les sommets avant d’utiliser les cotes.';
+        syncPointEditor();
+        drawPlan();
+        drawThree();
+        if (persist) schedulePersistence();
+      };
+
+      root.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => {
+        state.view = button.dataset.view;
+        root.querySelectorAll('[data-view]').forEach(b => {
+          const active = b.dataset.view === state.view;
+          b.setAttribute('aria-pressed', String(active));
+          b.classList.toggle('btn-primary', active);
+        });
+        const isPlan = state.view === 'plan';
+        planSvg.classList.toggle('hidden', !isPlan);
+        threeSvg.classList.toggle('hidden', isPlan);
+        root.querySelector('#plan-actions').classList.toggle('hidden', !isPlan);
+        root.querySelector('#plan-help').classList.toggle('hidden', !isPlan);
+        root.querySelector('#three-help').classList.toggle('hidden', isPlan);
+      }));
+      [typeInput, baseInput, slopeInput, angleInput, ridgeInput].forEach(input => input.addEventListener('input', updateUi));
+      bindEditorField(edgeDistanceInput, 'distance');
+      bindEditorField(pointAngleInput, 'angle');
+
+      root.querySelector('#add-point').addEventListener('click', () => {
+        const i = state.selected;
+        const next = (i + 1) % state.points.length;
+        const a = state.points[i], b = state.points[next];
+        state.points.splice(next, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        state.selected = next;
+        updateUi();
+      });
+      root.querySelector('#remove-point').addEventListener('click', () => {
+        if (state.points.length <= 3) {
+          validation.textContent = 'Un contour doit conserver au moins trois sommets.';
+          return;
+        }
+        state.points.splice(state.selected, 1);
+        state.selected = Math.min(state.selected, state.points.length - 1);
+        updateUi();
+      });
+
+      const svgPoint = (svg, event) => {
+        const rect = svg.getBoundingClientRect();
+        return { x: (event.clientX - rect.left) * 800 / rect.width, y: (event.clientY - rect.top) * 470 / rect.height };
+      };
+      planSvg.addEventListener('pointerdown', event => {
+        const target = event.target.closest('[data-index]');
+        if (!target) return;
+        const index = Number(target.dataset.index);
+        state.selected = index;
+        state.drag = { pointerId: event.pointerId, index };
+        planSvg.setPointerCapture(event.pointerId);
+        updateUi();
+      });
+      planSvg.addEventListener('pointermove', event => {
+        if (!state.drag || state.drag.pointerId !== event.pointerId) return;
+        const transform = planTransform();
+        const p = transform.toWorld(svgPoint(planSvg, event));
+        state.points[state.drag.index] = { x: Math.round(p.x * 20) / 20, y: Math.round(p.y * 20) / 20 };
+        updateUi();
+      });
+      const endPlanDrag = event => {
+        if (state.drag && state.drag.pointerId === event.pointerId) state.drag = null;
+      };
+      planSvg.addEventListener('pointerup', endPlanDrag);
+      planSvg.addEventListener('pointercancel', endPlanDrag);
+
+      threeSvg.addEventListener('pointerdown', event => {
+        state.cameraDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, yaw: state.yaw, pitch: state.pitch };
+        threeSvg.setPointerCapture(event.pointerId);
+      });
+      threeSvg.addEventListener('pointermove', event => {
+        if (!state.cameraDrag || state.cameraDrag.pointerId !== event.pointerId) return;
+        state.yaw = state.cameraDrag.yaw + (event.clientX - state.cameraDrag.x) * 0.01;
+        state.pitch = Math.max(0.15, Math.min(1.35, state.cameraDrag.pitch - (event.clientY - state.cameraDrag.y) * 0.008));
+        drawThree();
+      });
+      const endCameraDrag = event => {
+        if (state.cameraDrag && state.cameraDrag.pointerId === event.pointerId) state.cameraDrag = null;
+      };
+      threeSvg.addEventListener('pointerup', endCameraDrag);
+      threeSvg.addEventListener('pointercancel', endCameraDrag);
+      threeSvg.addEventListener('wheel', event => {
+        event.preventDefault();
+        state.zoom = Math.max(0.7, Math.min(1.5, state.zoom * (event.deltaY > 0 ? 0.94 : 1.06)));
+        drawThree();
+      }, { passive: false });
+
+      updateUi(false);
+      if (window.lucide) window.lucide.createIcons({ attrs: { width: 16, height: 16 } });
+    })();
+  </script>
+    </div>
+  </main>
+</body>
+</html>
