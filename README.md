@@ -18,8 +18,28 @@ Puis ouvrir `http://localhost:8000`.
 - l’angle intérieur entre deux côtés successifs, en vue plan ;
 - la hauteur théorique de chaque poteau pour une toiture monopente ou bipente ;
 - la hauteur du faîtage et son décalage pour une bipente.
+- la répartition et les longueurs inclinées des cadres transversaux.
 
-Les angles et les longueurs sont des mesures en plan. Ce ne sont donc ni les angles des pans de toiture, ni les longueurs inclinées des chevrons.
+Les angles et les longueurs du contour sont des mesures en plan. Les seules longueurs inclinées sont celles calculées séparément dans le tableau des cadres.
+
+## Vue cadres
+
+La vue cadres répartit les cadres sur les façades longitudinales qui bordent les pans. Une façade est considérée longitudinale lorsque sa projection dans la direction du faîtage est au moins aussi importante que sa projection transversale. Plusieurs segments successifs peuvent donc former le même côté de référence sur un contour irrégulier.
+
+Le côté dont la longueur cumulée est la plus grande fixe le nombre de travées. Les cadres y sont espacés de 0,60 m depuis la première extrémité ; le dernier intervalle absorbe le reste et peut donc être plus court. Le même nombre de cadres est ensuite réparti régulièrement sur le côté plus court ; son entraxe est donc calculé et peut être différent.
+
+Pour une toiture bipente, les deux poteaux portant le même numéro et leur point de faîtage sont strictement alignés en vue plan. Le point de faîtage est calculé comme l’intersection de la droite reliant les deux poteaux avec la ligne de faîtage. Les cadres peuvent donc être obliques par rapport au faîtage et leurs intersections sur celui-ci ne sont pas nécessairement espacées régulièrement. Chaque moitié du cadre reste dans le plan de son pan de toiture. Le tableau donne, du poteau le plus au nord vers le poteau opposé :
+
+- la hauteur du premier poteau ;
+- son écart en plan avec le poteau correspondant du cadre suivant ;
+- la longueur inclinée jusqu’au faîtage ;
+- la longueur inclinée depuis le faîtage ;
+- la hauteur du poteau opposé.
+- l’écart en plan entre ce poteau opposé et celui du cadre suivant.
+
+Le dernier cadre affiche un tiret pour les deux écarts, puisqu’il ne possède pas de cadre suivant.
+
+En monopente, une seule longueur inclinée relie les deux poteaux. Dans le vocabulaire de charpente, cette pièce inclinée correspond plutôt à un chevron ou à un arbalétrier ; une panne est normalement longitudinale et parallèle au faîtage.
 
 ## Saisir une cote
 

@@ -372,7 +372,7 @@
     }
     #roof-structure-tool .frame-table {
       width: 100%;
-      min-width: 760px;
+      min-width: 980px;
       border-collapse: collapse;
       font-variant-numeric: tabular-nums;
     }
@@ -522,13 +522,13 @@
   <section class="frame-section" aria-labelledby="frame-view-title">
     <div class="frame-heading">
       <h2 id="frame-view-title">Vue cadres</h2>
-      <p class="text-small text-muted" id="frame-explanation">Les cadres sont perpendiculaires au faîtage et numérotés dans le sens du faîtage.</p>
+      <p class="text-small text-muted" id="frame-explanation">Les cadres sont répartis sur les deux façades et numérotés dans le sens du faîtage.</p>
     </div>
     <div class="card frame-summary text-small" id="frame-summary" aria-live="polite"></div>
     <div class="card frame-plan-card">
       <svg id="frame-svg" class="frame-svg" viewBox="0 0 800 470" role="img" aria-labelledby="frame-svg-title frame-svg-desc">
         <title id="frame-svg-title">Répartition des cadres sur le toit</title>
-        <desc id="frame-svg-desc">Vue en plan des cadres espacés sur le côté de référence et prolongés perpendiculairement au faîtage.</desc>
+        <desc id="frame-svg-desc">Vue en plan des cadres répartis sur les deux façades et réunis par numéro sur le faîtage.</desc>
       </svg>
     </div>
     <div class="card frame-table-wrap">
@@ -921,6 +921,291 @@
         return hits.slice(0, 2);
       };
 
+      const roofCoordinates = (point, model) => ({
+        s: (point.x - model.c.x) * model.along.x + (point.y - model.c.y) * model.along.y,
+        u: (point.x - model.c.x) * model.normal.x + (point.y - model.c.y) * model.normal.y
+      });
+      const pointFromRoofCoordinates = (s, u, model) => ({
+        x: model.c.x + model.along.x * s + model.normal.x * u,
+        y: model.c.y + model.along.y * s + model.normal.y * u
+      });
+      const uniqueSorted = values => values
+        .sort((a, b) => a - b)
+        .filter((value, index, list) => index === 0 || Math.abs(value - list[index - 1]) > 1e-7);
+      const scanLineIntervals = (model, fixedAxis, fixedValue) => {
+        const coordinates = state.points.map(point => roofCoordinates(point, model));
+        const changingAxis = fixedAxis === 's' ? 'u' : 's';
+        const intersections = [];
+        for (let i = 0; i < coordinates.length; i++) {
+          const a = coordinates[i];
+          const b = coordinates[(i + 1) % coordinates.length];
+          const av = a[fixedAxis];
+          const bv = b[fixedAxis];
+          const crosses = (av <= fixedValue && bv > fixedValue) || (bv <= fixedValue && av > fixedValue);
+          if (!crosses) continue;
+          const t = (fixedValue - av) / (bv - av);
+          intersections.push(a[changingAxis] + (b[changingAxis] - a[changingAxis]) * t);
+        }
+        const sorted = uniqueSorted(intersections);
+        const intervals = [];
+        for (let i = 0; i + 1 < sorted.length; i += 2) {
+          if (sorted[i + 1] - sorted[i] > 1e-7) intervals.push([sorted[i], sorted[i + 1]]);
+        }
+        return intervals;
+      };
+      const compassName = vector => {
+        if (Math.abs(vector.y) >= Math.abs(vector.x)) return vector.y >= 0 ? 'nord' : 'sud';
+        return vector.x >= 0 ? 'est' : 'ouest';
+      };
+      const outerBoundaryPoint = (station, side, model) => {
+        const intervals = scanLineIntervals(model, 's', station);
+        if (!intervals.length) return null;
+        const separator = model.ridgeU === null ? (model.minU + model.maxU) / 2 : model.ridgeU;
+        const candidates = side === 'lower'
+          ? intervals.map(interval => interval[0]).filter(u => u <= separator + 1e-7)
+          : intervals.map(interval => interval[1]).filter(u => u >= separator - 1e-7);
+        if (!candidates.length) return null;
+        const u = side === 'lower' ? Math.min(...candidates) : Math.max(...candidates);
+        return pointFromRoofCoordinates(station, u, model);
+      };
+      const buildSideEnvelope = (side, model) => {
+        const coordinates = state.points.map(point => roofCoordinates(point, model));
+        const separator = model.ridgeU === null ? (model.minU + model.maxU) / 2 : model.ridgeU;
+        const wallSegments = [];
+        for (let index = 0; index < state.points.length; index++) {
+          let start = { ...coordinates[index] };
+          let end = { ...coordinates[(index + 1) % coordinates.length] };
+          const startInside = side === 'lower' ? start.u <= separator + 1e-8 : start.u >= separator - 1e-8;
+          const endInside = side === 'lower' ? end.u <= separator + 1e-8 : end.u >= separator - 1e-8;
+          if (!startInside && !endInside) continue;
+          if (startInside !== endInside) {
+            const t = (separator - start.u) / (end.u - start.u);
+            const crossing = { s: start.s + (end.s - start.s) * t, u: separator };
+            if (startInside) end = crossing;
+            else start = crossing;
+          }
+          const ds = end.s - start.s;
+          const du = end.u - start.u;
+          if (Math.hypot(ds, du) <= 1e-7 || Math.abs(ds) < Math.abs(du)) continue;
+          let a = pointFromRoofCoordinates(start.s, start.u, model);
+          let b = pointFromRoofCoordinates(end.s, end.u, model);
+          if (start.s > end.s) [a, b] = [b, a];
+          wallSegments.push({ a, b, minS: Math.min(start.s, end.s), maxS: Math.max(start.s, end.s), length: Math.hypot(b.x - a.x, b.y - a.y) });
+        }
+        wallSegments.sort((a, b) => a.minS - b.minS);
+        if (wallSegments.length) {
+          const cumulative = [];
+          let length = 0;
+          wallSegments.forEach(segment => {
+            length += segment.length;
+            cumulative.push(length);
+          });
+          return { side, segments: wallSegments, cumulative, length };
+        }
+        const minS = Math.min(...coordinates.map(point => point.s));
+        const maxS = Math.max(...coordinates.map(point => point.s));
+        const sampleCount = Math.max(240, Math.ceil((maxS - minS) / 0.02));
+        const points = [];
+        for (let index = 0; index <= sampleCount; index++) {
+          const station = minS + (maxS - minS) * index / sampleCount;
+          const inset = Math.min(1e-6, (maxS - minS) / 100000);
+          const calculationStation = index === 0 ? station + inset : index === sampleCount ? station - inset : station;
+          const point = outerBoundaryPoint(calculationStation, side, model);
+          if (point) points.push(point);
+        }
+        const cumulative = [0];
+        for (let index = 1; index < points.length; index++) {
+          cumulative.push(cumulative[index - 1] + Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y));
+        }
+        return { side, points, cumulative, length: cumulative[cumulative.length - 1] || 0 };
+      };
+      const pointAlongEnvelope = (envelope, distance) => {
+        if (envelope.segments) {
+          if (distance <= 0) return envelope.segments[0].a;
+          if (distance >= envelope.length) return envelope.segments[envelope.segments.length - 1].b;
+          const segmentIndex = envelope.cumulative.findIndex(value => value >= distance);
+          const previousDistance = segmentIndex === 0 ? 0 : envelope.cumulative[segmentIndex - 1];
+          const segment = envelope.segments[segmentIndex];
+          const t = segment.length > 1e-9 ? (distance - previousDistance) / segment.length : 0;
+          return { x: segment.a.x + (segment.b.x - segment.a.x) * t, y: segment.a.y + (segment.b.y - segment.a.y) * t };
+        }
+        if (!envelope.points.length) return null;
+        if (distance <= 0) return envelope.points[0];
+        if (distance >= envelope.length) return envelope.points[envelope.points.length - 1];
+        let low = 1;
+        let high = envelope.cumulative.length - 1;
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          if (envelope.cumulative[middle] < distance) low = middle + 1;
+          else high = middle;
+        }
+        const index = low;
+        const startDistance = envelope.cumulative[index - 1];
+        const segmentLength = envelope.cumulative[index] - startDistance;
+        const t = segmentLength > 1e-9 ? (distance - startDistance) / segmentLength : 0;
+        const a = envelope.points[index - 1];
+        const b = envelope.points[index];
+        return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      };
+      const pairedFrame = (lowerPoint, upperPoint, ridgePoint, model) => {
+        const lowerHeight = model.zAt(lowerPoint);
+        const upperHeight = model.zAt(upperPoint);
+        const northIsLower = lowerPoint.y > upperPoint.y + 1e-7 || (Math.abs(lowerPoint.y - upperPoint.y) <= 1e-7 && lowerPoint.x < upperPoint.x);
+        const northPoint = northIsLower ? lowerPoint : upperPoint;
+        const oppositePoint = northIsLower ? upperPoint : lowerPoint;
+        const base = {
+          lowerPoint,
+          upperPoint,
+          lowerHeight,
+          upperHeight,
+          northPoint,
+          oppositePoint,
+          northHeight: northIsLower ? lowerHeight : upperHeight,
+          oppositeHeight: northIsLower ? upperHeight : lowerHeight,
+          northSide: compassName({ x: northPoint.x - model.c.x, y: northPoint.y - model.c.y }),
+          oppositeSide: compassName({ x: oppositePoint.x - model.c.x, y: oppositePoint.y - model.c.y })
+        };
+        if (!ridgePoint) {
+          return {
+            ...base,
+            totalLength: Math.hypot(upperPoint.x - lowerPoint.x, upperPoint.y - lowerPoint.y, upperHeight - lowerHeight),
+            labelPoint: { x: (lowerPoint.x + upperPoint.x) / 2, y: (lowerPoint.y + upperPoint.y) / 2 }
+          };
+        }
+        const ridgeHeight = model.ridgeZ;
+        const lowerLength = Math.hypot(ridgePoint.x - lowerPoint.x, ridgePoint.y - lowerPoint.y, ridgeHeight - lowerHeight);
+        const upperLength = Math.hypot(upperPoint.x - ridgePoint.x, upperPoint.y - ridgePoint.y, upperHeight - ridgeHeight);
+        return {
+          ...base,
+          ridgePoint,
+          labelPoint: ridgePoint,
+          northLength: northIsLower ? lowerLength : upperLength,
+          oppositeLength: northIsLower ? upperLength : lowerLength
+        };
+      };
+      const framesModel = () => {
+        const model = roofModel();
+        const lowerEnvelope = buildSideEnvelope('lower', model);
+        const upperEnvelope = buildSideEnvelope('upper', model);
+        const referenceEnvelope = lowerEnvelope.length >= upperEnvelope.length ? lowerEnvelope : upperEnvelope;
+        const oppositeEnvelope = referenceEnvelope === lowerEnvelope ? upperEnvelope : lowerEnvelope;
+        const bayCount = Math.max(1, Math.ceil(referenceEnvelope.length / 0.6));
+        const referencePitch = Math.min(0.6, referenceEnvelope.length);
+        const referenceLastPitch = bayCount > 1 ? referenceEnvelope.length - referencePitch * (bayCount - 1) : referenceEnvelope.length;
+        const oppositePitch = oppositeEnvelope.length / bayCount;
+        const rawSpans = state.type === 'dual' ? scanLineIntervals(model, 'u', model.ridgeU) : [];
+        const ridgeSpan = rawSpans.reduce((longest, span) => !longest || span[1] - span[0] > longest[1] - longest[0] ? span : longest, null);
+        const frames = [];
+        if (lowerEnvelope.length > 1e-7 && upperEnvelope.length > 1e-7 && (state.type === 'mono' || ridgeSpan)) {
+          for (let index = 0; index <= bayCount; index++) {
+            const ratio = index / bayCount;
+            const referenceDistance = index === bayCount ? referenceEnvelope.length : Math.min(referenceEnvelope.length, referencePitch * index);
+            const oppositeDistance = oppositeEnvelope.length * ratio;
+            const lowerPoint = pointAlongEnvelope(lowerEnvelope, referenceEnvelope === lowerEnvelope ? referenceDistance : oppositeDistance);
+            const upperPoint = pointAlongEnvelope(upperEnvelope, referenceEnvelope === upperEnvelope ? referenceDistance : oppositeDistance);
+            let ridgePoint = null;
+            if (state.type === 'dual') {
+              const lowerRoof = roofCoordinates(lowerPoint, model);
+              const upperRoof = roofCoordinates(upperPoint, model);
+              const denominator = upperRoof.u - lowerRoof.u;
+              if (Math.abs(denominator) <= 1e-8) continue;
+              const ridgeRatio = (model.ridgeU - lowerRoof.u) / denominator;
+              ridgePoint = {
+                x: lowerPoint.x + (upperPoint.x - lowerPoint.x) * ridgeRatio,
+                y: lowerPoint.y + (upperPoint.y - lowerPoint.y) * ridgeRatio
+              };
+            }
+            const frame = pairedFrame(lowerPoint, upperPoint, ridgePoint, model);
+            frames.push({ ...frame, ratio, referencePitch, oppositePitch });
+          }
+        }
+        frames.forEach((frame, index) => { frame.number = index + 1; });
+        frames.forEach((frame, index) => {
+          const next = frames[index + 1];
+          frame.northNextGap = next ? Math.hypot(next.northPoint.x - frame.northPoint.x, next.northPoint.y - frame.northPoint.y) : null;
+          frame.oppositeNextGap = next ? Math.hypot(next.oppositePoint.x - frame.oppositePoint.x, next.oppositePoint.y - frame.oppositePoint.y) : null;
+        });
+        return { model, frames, spans: rawSpans, ridgeSpan, lowerEnvelope, upperEnvelope, referenceEnvelope, oppositeEnvelope, referencePitch, referenceLastPitch, oppositePitch };
+      };
+
+      const drawFrames = () => {
+        clear(frameSvg);
+        const transform = planTransform();
+        const data = framesModel();
+        const { model, frames, spans } = data;
+        addGrid(frameSvg, transform);
+        const screenPts = state.points.map(transform.toScreen);
+        if (state.type === 'dual') {
+          const faces = [clipByU(state.points, model, true), clipByU(state.points, model, false)];
+          faces.filter(face => face.length >= 3).forEach((face, index) => {
+            const points = face.map(transform.toScreen);
+            frameSvg.appendChild(svgEl('polygon', { points: points.map(point => `${point.x},${point.y}`).join(' '), class: index === 0 ? 'roof-face-a' : 'roof-face-b' }));
+          });
+        } else {
+          frameSvg.appendChild(svgEl('polygon', { points: screenPts.map(point => `${point.x},${point.y}`).join(' '), class: 'outline' }));
+        }
+
+        frames.forEach((frame, index) => {
+          const lower = transform.toScreen(frame.lowerPoint);
+          const upper = transform.toScreen(frame.upperPoint);
+          const label = transform.toScreen(frame.labelPoint);
+          const selected = index === state.selectedFrame;
+          const group = svgEl('g', { 'data-frame-index': index, role: 'button', tabindex: '0', 'aria-label': `Cadre ${frame.number}` });
+          if (state.type === 'dual') {
+            group.appendChild(svgEl('line', { x1: lower.x, y1: lower.y, x2: upper.x, y2: upper.y, class: `frame-line${selected ? ' is-selected' : ''}` }));
+          } else {
+            group.appendChild(svgEl('line', { x1: lower.x, y1: lower.y, x2: upper.x, y2: upper.y, class: `frame-line${selected ? ' is-selected' : ''}` }));
+          }
+          group.appendChild(svgEl('circle', { cx: lower.x, cy: lower.y, r: 3.5, class: 'post-foot' }));
+          group.appendChild(svgEl('circle', { cx: upper.x, cy: upper.y, r: 3.5, class: 'post-foot' }));
+          group.appendChild(svgEl('circle', { cx: label.x, cy: label.y, r: 10, class: `frame-number-bg${selected ? ' is-selected' : ''}` }));
+          group.appendChild(svgEl('text', { x: label.x, y: label.y, class: `frame-number${selected ? ' is-selected' : ''}` }, String(frame.number)));
+          frameSvg.appendChild(group);
+        });
+        frameSvg.appendChild(svgEl('polygon', { points: screenPts.map(point => `${point.x},${point.y}`).join(' '), fill: 'none', stroke: 'var(--foreground)', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }));
+        if (state.type === 'dual') {
+          spans.forEach(([start, end]) => {
+            const a = transform.toScreen(pointFromRoofCoordinates(start, model.ridgeU, model));
+            const b = transform.toScreen(pointFromRoofCoordinates(end, model.ridgeU, model));
+            frameSvg.appendChild(svgEl('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'ridge' }));
+          });
+        }
+        drawNorthMarker(frameSvg, { x: 0, y: -1 }, { x: 760, y: 74 });
+
+        if (state.type === 'dual') {
+          const lowerName = `pan ${compassName({ x: -model.normal.x, y: -model.normal.y })}`;
+          const upperName = `pan ${compassName(model.normal)}`;
+          const referenceName = data.referenceEnvelope.side === 'lower' ? lowerName : upperName;
+          const oppositeName = data.referenceEnvelope.side === 'lower' ? upperName : lowerName;
+          frameSummary.innerHTML = `<span><strong>${frames.length}</strong> cadres</span><span>entraxe ${referenceName} : <strong>${fmt(data.referencePitch, 2)} m</strong>, dernier ${fmt(data.referenceLastPitch, 2)} m</span><span>entraxe calculé ${oppositeName} : <strong>${fmt(data.oppositePitch, 2)} m</strong></span><span>longueurs de murs suivies : ${fmt(data.referenceEnvelope.length)} m / ${fmt(data.oppositeEnvelope.length)} m</span>`;
+          frameExplanation.textContent = 'Chaque cadre forme une droite poteau–faîtage–poteau. Le point de faîtage est l’intersection de cette droite avec le faîtage ; les deux parties restent dans les plans du toit.';
+        } else {
+          const referenceName = `côté ${compassName(data.referenceEnvelope.side === 'lower' ? { x: -model.normal.x, y: -model.normal.y } : model.normal)}`;
+          const oppositeName = `côté ${compassName(data.referenceEnvelope.side === 'lower' ? model.normal : { x: -model.normal.x, y: -model.normal.y })}`;
+          frameSummary.innerHTML = `<span><strong>${frames.length}</strong> cadres</span><span>entraxe ${referenceName} : <strong>${fmt(data.referencePitch, 2)} m</strong>, dernier ${fmt(data.referenceLastPitch, 2)} m</span><span>entraxe calculé ${oppositeName} : <strong>${fmt(data.oppositePitch, 2)} m</strong></span><span>longueurs de murs suivies : ${fmt(data.referenceEnvelope.length)} m / ${fmt(data.oppositeEnvelope.length)} m</span>`;
+          frameExplanation.textContent = 'En monopente, les extrémités sont réparties indépendamment sur les deux façades puis reliées par une pièce droite contenue dans le plan du toit.';
+        }
+
+        frameTable.classList.toggle('hidden', frames.length === 0);
+        frameEmpty.classList.toggle('hidden', frames.length > 0);
+        if (!frames.length) {
+          frameEmpty.textContent = state.type === 'dual'
+            ? 'Aucun cadre complet ne peut traverser le faîtage avec ce contour. Déplacez le faîtage ou corrigez le contour.'
+            : 'Aucun cadre ne peut être calculé pour ce contour.';
+          frameTableHead.innerHTML = '';
+          frameTableBody.innerHTML = '';
+          return;
+        }
+        if (state.selectedFrame >= frames.length) state.selectedFrame = frames.length - 1;
+        if (state.type === 'dual') {
+          frameTableHead.innerHTML = '<tr><th scope="col">Cadre</th><th scope="col">Hauteur poteau le plus au nord</th><th scope="col">Écart avec le poteau suivant</th><th scope="col">Longueur inclinée jusqu’au faîtage</th><th scope="col">Longueur inclinée depuis le faîtage</th><th scope="col">Hauteur poteau opposé</th><th scope="col">Écart avec le poteau suivant</th></tr>';
+          frameTableBody.innerHTML = frames.map((frame, index) => `<tr tabindex="0" data-frame-row="${index}" class="${index === state.selectedFrame ? 'is-selected' : ''}"><th scope="row">C${String(frame.number).padStart(2, '0')}</th><td>${fmt(frame.northHeight)} m <span class="text-muted">(${frame.northSide})</span></td><td>${frame.northNextGap === null ? '—' : `${fmt(frame.northNextGap)} m`}</td><td>${fmt(frame.northLength)} m</td><td>${fmt(frame.oppositeLength)} m</td><td>${fmt(frame.oppositeHeight)} m <span class="text-muted">(${frame.oppositeSide})</span></td><td>${frame.oppositeNextGap === null ? '—' : `${fmt(frame.oppositeNextGap)} m`}</td></tr>`).join('');
+        } else {
+          frameTableHead.innerHTML = '<tr><th scope="col">Cadre</th><th scope="col">Hauteur poteau le plus au nord</th><th scope="col">Écart avec le poteau suivant</th><th scope="col">Longueur inclinée totale</th><th scope="col">Hauteur poteau opposé</th><th scope="col">Écart avec le poteau suivant</th></tr>';
+          frameTableBody.innerHTML = frames.map((frame, index) => `<tr tabindex="0" data-frame-row="${index}" class="${index === state.selectedFrame ? 'is-selected' : ''}"><th scope="row">C${String(frame.number).padStart(2, '0')}</th><td>${fmt(frame.northHeight)} m <span class="text-muted">(${frame.northSide})</span></td><td>${frame.northNextGap === null ? '—' : `${fmt(frame.northNextGap)} m`}</td><td>${fmt(frame.totalLength)} m</td><td>${fmt(frame.oppositeHeight)} m <span class="text-muted">(${frame.oppositeSide})</span></td><td>${frame.oppositeNextGap === null ? '—' : `${fmt(frame.oppositeNextGap)} m`}</td></tr>`).join('');
+        }
+      };
+
       const drawPlan = () => {
         clear(planSvg);
         const transform = planTransform();
@@ -1124,6 +1409,7 @@
         syncPointEditor();
         drawPlan();
         drawThree();
+        drawFrames();
         if (persist) schedulePersistence();
       };
 
@@ -1209,6 +1495,34 @@
         state.zoom = Math.max(0.7, Math.min(1.5, state.zoom * (event.deltaY > 0 ? 0.94 : 1.06)));
         drawThree();
       }, { passive: false });
+
+      const selectFrame = index => {
+        if (!Number.isInteger(index) || index < 0) return;
+        state.selectedFrame = index;
+        drawFrames();
+      };
+      frameSvg.addEventListener('click', event => {
+        const target = event.target.closest('[data-frame-index]');
+        if (target) selectFrame(Number(target.dataset.frameIndex));
+      });
+      frameSvg.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const target = event.target.closest('[data-frame-index]');
+        if (!target) return;
+        event.preventDefault();
+        selectFrame(Number(target.dataset.frameIndex));
+      });
+      frameTableBody.addEventListener('click', event => {
+        const row = event.target.closest('[data-frame-row]');
+        if (row) selectFrame(Number(row.dataset.frameRow));
+      });
+      frameTableBody.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const row = event.target.closest('[data-frame-row]');
+        if (!row) return;
+        event.preventDefault();
+        selectFrame(Number(row.dataset.frameRow));
+      });
 
       updateUi(false);
       if (window.lucide) window.lucide.createIcons({ attrs: { width: 16, height: 16 } });
